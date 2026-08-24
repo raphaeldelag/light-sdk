@@ -31,6 +31,8 @@ include(":sdk:client")
 
 include(":tool")
 
+include(":desk")
+
 // The tool builder passes -DlightSdk.toolOnly=true to configure only what
 // :tool needs.
 if (providers.systemProperty("lightSdk.toolOnly").orNull != "true") {
