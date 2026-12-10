@@ -24,6 +24,7 @@ import com.thelightphone.sdk.audio.LightAudio
 import com.thelightphone.sdk.audio.LightAudioException
 import com.thelightphone.sdk.audio.LightAudioPlayer
 import com.thelightphone.sdk.audio.LightAudioRecorder
+import com.thelightphone.sdk.audio.RecorderConfig
 import com.thelightphone.sdk.checkPermission
 import com.thelightphone.sdk.rememberPermissionRequestLauncher
 import com.thelightphone.sdk.shared.LightServiceMethod
@@ -67,7 +68,8 @@ class RecordViewModel(
     val lastMark = MutableStateFlow<String?>(null)
     val consent = MutableStateFlow(Consent.NotDiscussed)
 
-    private val recorder: LightAudioRecorder = audio.newRecorder()
+    // The platform default AAC bit rate (~12 kbps) makes voices sound garbled.
+    private val recorder: LightAudioRecorder = audio.newRecorder(RecorderConfig(bitRate = RECORDING_BIT_RATE))
     private val player: LightAudioPlayer = audio.newPlayer()
     private var file: File? = null
     private var startedAt = 0L
@@ -371,3 +373,6 @@ internal fun ConsentView(
         LightBottomBar(listOf(LightBarButton.LightIcon(LightIcons.ACCEPT, onDone)))
     }
 }
+
+/** 96 kbps mono AAC: clear speech for interviews, about 43 MB per hour. */
+private const val RECORDING_BIT_RATE = 96_000
