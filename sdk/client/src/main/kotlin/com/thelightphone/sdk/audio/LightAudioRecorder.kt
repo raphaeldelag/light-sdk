@@ -43,6 +43,9 @@ class LightAudioRecorder internal constructor(
                 if (config.channels > 0) {
                     setAudioChannels(config.channels)
                 }
+                if (config.bitRate > 0) {
+                    setAudioEncodingBitRate(config.bitRate)
+                }
                 setOutputFile(file.absolutePath)
                 prepare()
                 start()

@@ -64,6 +64,7 @@ class AudioTypesTest {
         assertEquals(MediaRecorder.AudioSource.MIC, config.source.toMediaRecorderSource())
         assertEquals(DEFAULT_SAMPLE_RATE, config.sampleRate)
         assertEquals(1, config.channels)
+        assertEquals(0, config.bitRate)
     }
 
     @Test
