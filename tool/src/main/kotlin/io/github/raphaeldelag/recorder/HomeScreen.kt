@@ -40,12 +40,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class RecordingRow(val recording: Recording, val durationMs: Long?, val sent: Boolean)
+data class RecordingRow(val recording: Recording, val durationMs: Long?)
 
 class HomeViewModel(
     private val repository: RecordingRepository,
     private val durations: DurationStore,
-    private val uploader: Uploader,
 ) : LightViewModel<Unit>() {
     val rows = MutableStateFlow<List<RecordingRow>>(emptyList())
     val loaded = MutableStateFlow(false)
@@ -58,8 +57,7 @@ class HomeViewModel(
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { repository.list() }
             val known = durations.all()
-            val sent = uploader.sentNames()
-            rows.value = list.map { RecordingRow(it, known[it.name], it.name in sent) }
+            rows.value = list.map { RecordingRow(it, known[it.name]) }
             loaded.value = true
         }
     }
@@ -72,10 +70,9 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
     // through the SDK's LightFileShare content provider.
     private val repository = RecordingRepository(File(lightContext.filesDir, "shared"))
     private val durations = DurationStore(lightContext.dataStore)
-    private val uploader = Uploader(lightContext.dataStore)
 
     override val viewModelClass = HomeViewModel::class.java
-    override fun createViewModel() = HomeViewModel(repository, durations, uploader)
+    override fun createViewModel() = HomeViewModel(repository, durations)
 
     @Composable
     override fun Content() {
@@ -87,9 +84,6 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
                     center = LightTopBarCenter.Text("Recorder"),
-                    rightButton = LightBarButton.LightIcon(LightIcons.SETTINGS, onClick = {
-                        navigateTo({ SettingsScreen(it, repository, uploader) }) { viewModel.refresh() }
-                    }),
                 )
 
                 if (loaded && rows.isEmpty()) {
@@ -109,7 +103,7 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                         items(rows, key = { it.recording.name }) { row ->
                             RecordingListItem(row) {
                                 navigateTo(
-                                    screenFactory = { DetailScreen(it, row.recording, repository, durations, uploader) },
+                                    screenFactory = { DetailScreen(it, row.recording, repository, durations) },
                                     resultCallback = { viewModel.refresh() },
                                 )
                             }
@@ -157,7 +151,7 @@ private fun RecordingListItem(row: RecordingRow, onClick: () -> Unit) {
         )
         val duration = row.durationMs?.let { formatClock(it) } ?: "--:--"
         LightText(
-            text = "${row.recording.displayDate}   $duration${if (row.sent) "   SENT" else ""}",
+            text = "${row.recording.displayDate}   $duration",
             variant = LightTextVariant.Detail,
             lighten = true,
             monospace = true,

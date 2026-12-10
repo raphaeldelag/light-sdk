@@ -40,7 +40,7 @@ class LabelEditorScreen(
                 modifier = Modifier.background(LightThemeTokens.colors.background),
                 submitLabel = "SAVE",
                 singleLine = true,
-                initialCaps = initialCaps,
+                autoCapitalize = initialCaps,
             )
         }
     }

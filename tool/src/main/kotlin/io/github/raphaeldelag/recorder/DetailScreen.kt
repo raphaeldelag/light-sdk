@@ -45,14 +45,11 @@ class DetailViewModel(
     initial: Recording,
     private val repository: RecordingRepository,
     private val durations: DurationStore,
-    private val uploader: Uploader,
     audio: LightAudio,
 ) : LightViewModel<Unit>() {
-    val sending = MutableStateFlow(false)
-    val sent = MutableStateFlow(false)
     val meta = MutableStateFlow<RecordingMeta?>(null)
-    val transcript = MutableStateFlow<String?>(null)      // local copy if present
-    val transcriptStatus = MutableStateFlow<String?>(null)
+    // <name>.txt next to the recording; transcribe on the Mac and upload it via Tool Manager
+    val transcript = MutableStateFlow<String?>(null)
     val recording = MutableStateFlow(initial)
     val positionMs = MutableStateFlow(0L)
     val durationMs = MutableStateFlow(0L)
@@ -76,30 +73,12 @@ class DetailViewModel(
 
     init {
         player.setSource(initial.file)
-        viewModelScope.launch { sent.value = uploader.sentAt(initial.name) != null }
         meta.value = Sidecar.forRecording(initial)
         transcript.value = transcriptFile(initial).takeIf { it.isFile }?.readText()
     }
 
     private fun transcriptFile(rec: Recording) =
         java.io.File(rec.file.parentFile, rec.file.name.removeSuffix(RecordingRepository.EXT) + ".txt")
-
-    /** Fetch the Whisper transcript from the receiver; keep a local copy. */
-    fun fetchTranscript(onReady: (String) -> Unit) {
-        viewModelScope.launch {
-            transcriptStatus.value = "FETCHING…"
-            when (val r = uploader.fetchTranscript(recording.value.name)) {
-                is Uploader.TranscriptResult.Ready -> {
-                    transcriptFile(recording.value).writeText(r.text)
-                    transcript.value = r.text
-                    transcriptStatus.value = null
-                    onReady(r.text)
-                }
-                is Uploader.TranscriptResult.Pending -> transcriptStatus.value = "TRANSCRIBING ON MAC — TRY AGAIN SHORTLY"
-                is Uploader.TranscriptResult.Failed -> transcriptStatus.value = r.message.uppercase()
-            }
-        }
-    }
 
     fun seekToMarker(m: Marker) { player.seekTo(m.ms); if (!playing.value) player.play() }
 
@@ -108,20 +87,6 @@ class DetailViewModel(
         val updated = cur.copy(consent = cur.consentEnum.next().name)
         Sidecar.write(recording.value.file, updated)
         meta.value = updated
-    }
-
-    fun send() {
-        if (sending.value) return
-        viewModelScope.launch {
-            val url = uploader.receiverUrl()
-            if (url == null) { message.value = "SET A RECEIVER IN SETTINGS FIRST"; return@launch }
-            sending.value = true; message.value = "SENDING…"
-            uploader.send(recording.value.file).fold(
-                { sent.value = true; message.value = "SENT" },
-                { message.value = "SEND FAILED: ${it.message}" },
-            )
-            sending.value = false
-        }
     }
 
     override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
@@ -147,8 +112,14 @@ class DetailViewModel(
         if (d > 0L) player.seekTo((fraction.coerceIn(0f, 1f) * d).toLong())
     }
 
-    fun skipBack() = player.skipBack()
-    fun skipForward() = player.skipForward()
+    // SDK 0.4 dropped LightAudioPlayer.skipBack/skipForward; seek 15 s ourselves.
+    fun skipBack() = seekBy(-SKIP_INTERVAL_MS)
+    fun skipForward() = seekBy(SKIP_INTERVAL_MS)
+
+    private fun seekBy(deltaMs: Long) {
+        val d = player.durationMs.value.coerceAtLeast(0L)
+        player.seekTo((player.positionMs.value + deltaMs).coerceIn(0L, d))
+    }
 
     fun relabel(label: String?) {
         if (label == null) return
@@ -159,7 +130,6 @@ class DetailViewModel(
         meta.value = Sidecar.forRecording(renamed)
         viewModelScope.launch {
             durations.move(current.name, renamed.name)
-            uploader.moveSent(current.name, renamed.name)
         }
     }
 
@@ -170,7 +140,7 @@ class DetailViewModel(
         val current = recording.value
         transcriptFile(current).delete()
         if (repository.delete(current)) {
-            viewModelScope.launch { durations.remove(current.name); uploader.forgetSent(current.name) }
+            viewModelScope.launch { durations.remove(current.name) }
             deleted.value = true
         } else {
             message.value = "DELETE FAILED"
@@ -185,15 +155,16 @@ class DetailViewModel(
     }
 }
 
+private const val SKIP_INTERVAL_MS = 15_000L
+
 class DetailScreen(
     private val sealedActivity: SealedLightActivity,
     private val recording: Recording,
     private val repository: RecordingRepository,
     private val durations: DurationStore,
-    private val uploader: Uploader,
 ) : LightScreen<Unit, DetailViewModel>(sealedActivity) {
     override val viewModelClass = DetailViewModel::class.java
-    override fun createViewModel() = DetailViewModel(recording, repository, durations, uploader, DefaultLightAudio(sealedActivity))
+    override fun createViewModel() = DetailViewModel(recording, repository, durations, DefaultLightAudio(sealedActivity))
 
     @Composable
     override fun Content() {
@@ -205,11 +176,8 @@ class DetailScreen(
         val confirming by viewModel.confirmingDelete.collectAsState()
         val deleted by viewModel.deleted.collectAsState()
         val message by viewModel.message.collectAsState()
-        val sending by viewModel.sending.collectAsState()
-        val isSent by viewModel.sent.collectAsState()
         val meta by viewModel.meta.collectAsState()
         val transcript by viewModel.transcript.collectAsState()
-        val transcriptStatus by viewModel.transcriptStatus.collectAsState()
 
         if (deleted) {
             androidx.compose.runtime.LaunchedEffect(Unit) { goBack(Unit) }
@@ -219,8 +187,7 @@ class DetailScreen(
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
                     leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack(Unit) }),
-                    center = LightTopBarCenter.Text(if (isSent) "Recording · sent" else "Recording"),
-                    rightButton = LightBarButton.LightIcon(LightIcons.SEND, onClick = { if (!sending) viewModel.send() }),
+                    center = LightTopBarCenter.Text("Recording"),
                 )
                 if (confirming) {
                     StateView(
@@ -252,20 +219,13 @@ class DetailScreen(
                                 variant = LightTextVariant.Copy, monospace = true, align = TextAlign.Center,
                             )
                             LightText(
-                                text = transcriptStatus ?: if (transcript != null) "TRANSCRIPT" else "FETCH TRANSCRIPT",
+                                text = if (transcript != null) "TRANSCRIPT" else "NO TRANSCRIPT",
                                 variant = LightTextVariant.Detail,
                                 align = TextAlign.Center,
-                                underline = transcriptStatus == null,
-                                lighten = transcriptStatus != null,
+                                underline = transcript != null,
+                                lighten = transcript == null,
                                 modifier = Modifier.lightClickable {
-                                    val local = transcript
-                                    if (local != null) {
-                                        navigateTo({ TranscriptScreen(it, rec.displayTitle, local) })
-                                    } else {
-                                        viewModel.fetchTranscript { text ->
-                                            navigateTo({ TranscriptScreen(it, rec.displayTitle, text) })
-                                        }
-                                    }
+                                    transcript?.let { text -> navigateTo({ TranscriptScreen(it, rec.displayTitle, text) }) }
                                 },
                             )
                             message?.let { LightText(text = it, variant = LightTextVariant.Detail, lighten = true) }
