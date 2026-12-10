@@ -54,3 +54,11 @@ __pycache__/
 
 ### Signing keys ###
 /signer/keys/
+
+# Signing material never goes in git (the dev key under sdk/keys is the only exception)
+*.jks
+*.keystore
+*.p12
+!sdk/keys/lightsdk-dev.jks
+keystore.properties
+signing.properties
