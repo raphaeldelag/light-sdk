@@ -293,6 +293,7 @@ val durationMs = recorder.stop()
 - `stop()` finalizes the file and returns its elapsed duration, or `0` if no valid recording was produced.
 - `cancel()` stops recording and deletes its output.
 - Set `RecorderConfig.source` to `Unprocessed` to request raw input when supported; `Mic` uses the standard processed microphone path.
+- Set `RecorderConfig.bitRate` (bits per second, e.g. `96_000`) for clear speech; `0` keeps the platform default, which can be around 12 kbps.
 
 #### Capture
 

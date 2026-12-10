@@ -257,11 +257,14 @@ internal fun itemUsageFromExtra(value: String?): LightAudioUsage? =
  * @property source microphone processing mode
  * @property sampleRate requested input sample rate in Hz
  * @property channels requested channel count; use `1` for mono or `2` for stereo
+ * @property bitRate requested AAC bit rate in bits per second, e.g. `96_000` for clear speech;
+ *   `0` keeps the platform default, which is often around 12 kbps
  */
 data class RecorderConfig(
     val source: MicSource = MicSource.Mic,
     val sampleRate: Int = DEFAULT_SAMPLE_RATE,
-    val channels: Int = 1
+    val channels: Int = 1,
+    val bitRate: Int = 0,
 )
 
 /** Selects processed or raw microphone input for recording and capture. */
